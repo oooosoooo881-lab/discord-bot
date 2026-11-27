@@ -118,12 +118,10 @@ client.once(Events.ClientReady, async (c) => {
 
   try {
     if (config.guildId) {
-      // Instant registration for one server (great for testing)
       const guild = await client.guilds.fetch(config.guildId);
       await guild.commands.set(commands);
       console.log(`✅ Slash commands registered in guild: ${guild.name}`);
     } else {
-      // Global registration (can take up to 1 hour to show up)
       await client.application.commands.set(commands);
       console.log('✅ Slash commands registered globally.');
     }
@@ -138,7 +136,6 @@ client.once(Events.ClientReady, async (c) => {
 
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
-    /* ---------------- Buttons ---------------- */
     if (interaction.isButton()) {
       if (interaction.customId === 'claim_code') {
         return handleClaim(interaction);
@@ -146,7 +143,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
       return;
     }
 
-    /* ---------------- Slash commands ---------------- */
     if (!interaction.isChatInputCommand()) return;
 
     /* --------- /panel --------- */
@@ -155,9 +151,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
         interaction.options.getChannel('channel') || interaction.channel;
 
       const embed = new EmbedBuilder()
-        .setTitle('🎁 Free Code')
+        .setTitle('🚗 Uber Rides - 10 Pound Off')
         .setDescription(
-          'Click the button below to claim your code!\n\n' +
+          'Get **10 pound off** your next Uber ride!\n\n' +
+            'Click the button below to claim your unique code.\n\n' +
             `⏳ **Cooldown:** ${config.cooldownHours} hours per user`
         )
         .setColor(config.embedColor ?? 0x5865f2)
@@ -178,16 +175,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
     /* --------- /addcode --------- */
     if (interaction.commandName === 'addcode') {
       const input = interaction.options.getString('codes');
-      const newCodes = input
-        .split(/[\n,]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const newCodes = input.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
 
       if (!newCodes.length) {
-        return interaction.reply({
-          content: '❌ No valid codes found.',
-          ephemeral: true,
-        });
+        return interaction.reply({ content: '❌ No valid codes found.', ephemeral: true });
       }
 
       const codes = readJSON(CODES_FILE, []);
@@ -207,10 +198,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       const index = codes.indexOf(target);
 
       if (index === -1) {
-        return interaction.reply({
-          content: '❌ That code is not in the pool.',
-          ephemeral: true,
-        });
+        return interaction.reply({ content: '❌ That code is not in the pool.', ephemeral: true });
       }
 
       codes.splice(index, 1);
@@ -235,11 +223,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         .addFields(
           { name: 'Codes left', value: `${codes.length}`, inline: true },
           { name: 'Users on cooldown', value: `${active}`, inline: true },
-          {
-            name: 'Cooldown length',
-            value: `${config.cooldownHours} hours`,
-            inline: true,
-          }
+          { name: 'Cooldown length', value: `${config.cooldownHours} hours`, inline: true }
         );
 
       return interaction.reply({ embeds: [embed], ephemeral: true });
@@ -252,10 +236,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       const now = Date.now();
 
       if (now >= expiry) {
-        return interaction.reply({
-          content: '✅ You have no cooldown — you can claim a code right now!',
-          ephemeral: true,
-        });
+        return interaction.reply({ content: '✅ You have no cooldown — you can claim a code right now!', ephemeral: true });
       }
 
       return interaction.reply({
@@ -271,17 +252,12 @@ client.on(Events.InteractionCreate, async (interaction) => {
       delete cooldowns[user.id];
       writeJSON(COOLDOWNS_FILE, cooldowns);
 
-      return interaction.reply({
-        content: `✅ Cooldown reset for **${user.tag}**.`,
-        ephemeral: true,
-      });
+      return interaction.reply({ content: `✅ Cooldown reset for **${user.tag}**.`, ephemeral: true });
     }
   } catch (err) {
     console.error('Interaction error:', err);
     if (interaction.isRepliable() && !interaction.replied) {
-      interaction
-        .reply({ content: '❌ Something went wrong.', ephemeral: true })
-        .catch(() => {});
+      interaction.reply({ content: '❌ Something went wrong.', ephemeral: true }).catch(() => {});
     }
   }
 });
@@ -291,6 +267,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
 /* ------------------------------------------------------------------ */
 
 async function handleClaim(interaction) {
+  // Defer reply so we have time to send the DM without Discord timing out
+  await interaction.deferReply({ ephemeral: true });
+
   const userId = interaction.user.id;
   const now = Date.now();
 
@@ -299,20 +278,16 @@ async function handleClaim(interaction) {
 
   // 1. Cooldown check
   if (now < expiry) {
-    return interaction.reply({
-      content: `⏳ Slow down! You can claim again in **${formatDuration(
-        expiry - now
-      )}**.`,
-      ephemeral: true,
+    return interaction.editReply({
+      content: `⏳ Slow down! You can claim again in **${formatDuration(expiry - now)}**.`,
     });
   }
 
   // 2. Code check
   const codes = readJSON(CODES_FILE, []);
   if (!codes.length) {
-    return interaction.reply({
+    return interaction.editReply({
       content: '❌ There are no codes left right now. Please try again later.',
-      ephemeral: true,
     });
   }
 
@@ -324,12 +299,25 @@ async function handleClaim(interaction) {
   cooldowns[userId] = now + COOLDOWN_MS;
   writeJSON(COOLDOWNS_FILE, cooldowns);
 
-  return interaction.reply({
-    content:
-      `✅ **Your code:**\n\`\`\`\n${code}\n\`\`\`\n` +
-      `You can claim again in **${formatDuration(COOLDOWN_MS)}**.`,
-    ephemeral: true,
-  });
+  // 5. Try to DM the user
+  try {
+    await interaction.user.send(
+      `✅ **Here is your Uber code (10 pound off):**\n\`\`\`\n${code}\n\`\`\`\n` +
+      `You can claim another one in **${formatDuration(COOLDOWN_MS)}**.`
+    );
+    
+    return interaction.editReply({
+      content: '✅ I have sent your code to your DMs!',
+    });
+  } catch (error) {
+    // If their DMs are closed, send it in the chat as a backup
+    return interaction.editReply({
+      content:
+        `✅ **Your code:**\n\`\`\`\n${code}\n\`\`\`\n` +
+        `⚠️ *I couldn't DM you because your privacy settings block me.*\n` +
+        `You can claim again in **${formatDuration(COOLDOWN_MS)}**.`,
+    });
+  }
 }
 
 /* ------------------------------------------------------------------ */
