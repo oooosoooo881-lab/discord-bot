@@ -12,7 +12,10 @@ const {
   PermissionFlagsBits,
 } = require('discord.js');
 
-const config = require('./config.json');
+const config = {
+  ...require('./config.json'),
+  token: process.env.DISCORD_TOKEN || require('./config.json').token,
+};
 
 /* ------------------------------------------------------------------ */
 /*  SETUP                                                              */
